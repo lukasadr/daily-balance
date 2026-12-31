@@ -12,7 +12,7 @@ interface FinanceDao {
     @Insert suspend fun insertAccount(account: Account): Long
     @Update suspend fun updateAccount(account: Account)
     @Delete suspend fun deleteAccount(account: Account)
-    @Query("SELECT COUNT(*) FROM FinancialTransaction WHERE accountId = :accountId") suspend fun transactionCount(accountId: Long): Int
+    @Query("SELECT COUNT(*) FROM FinancialTransaction WHERE accountId = :accountId OR toAccountId = :accountId") suspend fun transactionCount(accountId: Long): Int
 
     @Query("SELECT * FROM Category ORDER BY type, name") fun categories(): Flow<List<Category>>
     @Query("SELECT * FROM Category ORDER BY type, name") suspend fun allCategories(): List<Category>

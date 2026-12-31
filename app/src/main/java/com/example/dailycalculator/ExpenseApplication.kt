@@ -11,7 +11,8 @@ class ExpenseApplication : Application() {
         private set
     override fun onCreate() {
         super.onCreate()
-        val db = Room.databaseBuilder(this, AppDatabase::class.java, "daily_balance.db").build()
+        val db = Room.databaseBuilder(this, AppDatabase::class.java, "daily_balance.db")
+            .addMigrations(AppDatabase.MIGRATION_1_2).build()
         repository = FinanceRepository(db, db.financeDao(), PreferencesStore(this))
     }
 }

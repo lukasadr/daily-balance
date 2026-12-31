@@ -99,6 +99,7 @@ private fun SettingRow(label: String, value: String, onClick: () -> Unit) =
 @Composable
 private fun CategoryManager(snapshot: FinanceSnapshot, model: FinanceViewModel, dismiss: () -> Unit) {
     var type by remember { mutableStateOf(TransactionType.EXPENSE) }; var name by remember { mutableStateOf("") }
+    var deleting by remember { mutableStateOf<Category?>(null) }
     AlertDialog(onDismissRequest = dismiss, title = { Text("Categories") }, text = { Column(Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState())) {
         ChoiceRow(listOf(TransactionType.EXPENSE to "Expense", TransactionType.INCOME to "Income"), type, { type = it }, Modifier.fillMaxWidth())
         Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -107,7 +108,13 @@ private fun CategoryManager(snapshot: FinanceSnapshot, model: FinanceViewModel, 
         }
         snapshot.categories.filter { it.type == type }.forEach { category -> Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(categoryIcon(category, type), null, Modifier.size(20.dp)); Text(category.name, Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge)
-            IconButton({ model.run { model.repository.deleteCategory(category) } }) { Icon(Icons.Default.Delete, "Delete ${category.name}") }
+            IconButton({ deleting = category }) { Icon(Icons.Default.Delete, "Delete ${category.name}") }
         } }
     } }, confirmButton = { TextButton(dismiss) { Text("Done") } })
+    deleting?.let { category ->
+        val used = snapshot.transactions.count { it.categoryId == category.id }
+        ConfirmDelete("Delete ${category.name}?", if (used == 0) "No transactions use it." else "${count(used, "transaction")} will stay in your history without a category.", { deleting = null }) {
+            model.run { model.repository.deleteCategory(category) }
+        }
+    }
 }

@@ -8,11 +8,15 @@ import java.time.LocalDate
 data class AccountBalance(val account: Account, val balance: Long)
 data class DashboardTotals(
     val balances: List<AccountBalance>, val globalBalance: Long,
-    val todayIncome: Long, val todayExpenses: Long, val todayTarget: Long,
+    val todayIncome: Long,
+    /** Today's expenses that count toward the allowance, and those that do not. */
+    val todayExpenses: Long, val todayExempt: Long, val todayTarget: Long,
     val allowance: Long, val todayDifference: Long
 )
 data class CategorySpending(val name: String, val amount: Long)
-data class SpendingStatistics(val income: Long, val expenses: Long, val categories: List<CategorySpending>, val dailyExpenses: Map<Long, Long>, val net: Long)
+data class SpendingStatistics(val income: Long, val expenses: Long, val categories: List<CategorySpending>,
+    /** Per day, only expenses that count toward the allowance, so they compare with the daily target. */
+    val dailyExpenses: Map<Long, Long>, val net: Long, val exempt: Long)
 
 object FinanceMath {
     /** Upper bound for any single entered amount, keeping sums far away from Long overflow. */
@@ -29,13 +33,18 @@ object FinanceMath {
         if (transaction.categoryId != null) require(categories.any { it.id == transaction.categoryId && it.type == transaction.type }) {
             "Choose a category for this transaction type"
         }
+        if (transaction.type == TransactionType.TRANSFER) {
+            require(accounts.any { it.id == transaction.toAccountId }) { "Choose the account that receives the money" }
+            require(transaction.toAccountId != transaction.accountId) { "Choose two different accounts" }
+        } else require(transaction.toAccountId == null) { "Only a transfer can have a second account" }
     }
 
     fun accountBalance(account: Account, transactions: Iterable<FinancialTransaction>): Long =
-        transactions.asSequence().filter { it.accountId == account.id }.fold(account.initialBalance) { total, tx ->
-            when (tx.type) {
-                TransactionType.INCOME -> Math.addExact(total, tx.amount)
-                TransactionType.EXPENSE -> Math.subtractExact(total, tx.amount)
+        transactions.asSequence().fold(account.initialBalance) { total, tx ->
+            when (account.id) {
+                tx.accountId -> if (tx.type == TransactionType.INCOME) Math.addExact(total, tx.amount) else Math.subtractExact(total, tx.amount)
+                tx.toAccountId -> Math.addExact(total, tx.amount)
+                else -> total
             }
         }
 
@@ -67,7 +76,7 @@ object FinanceMath {
         val endExclusive = through.toEpochDay() + 1
         total = Math.addExact(total, Math.multiplyExact(activeTarget, endExclusive - cursor))
         val spent = expenses.asSequence()
-            .filter { it.type == TransactionType.EXPENSE && it.transactionDate in settings.allowanceStartDate..through.toEpochDay() }
+            .filter { it.reducesAllowance && it.transactionDate in settings.allowanceStartDate..through.toEpochDay() }
             .fold(0L) { sum, tx -> Math.addExact(sum, tx.amount) }
         return Math.subtractExact(total, spent)
     }
@@ -92,11 +101,12 @@ object FinanceMath {
             categoryTotals[name] = Math.addExact(categoryTotals[name] ?: 0L, tx.amount)
         }
         val daily = linkedMapOf<Long, Long>()
-        expenses.forEach { tx -> daily[tx.transactionDate] = Math.addExact(daily[tx.transactionDate] ?: 0L, tx.amount) }
+        expenses.filter { it.reducesAllowance }.forEach { tx -> daily[tx.transactionDate] = Math.addExact(daily[tx.transactionDate] ?: 0L, tx.amount) }
         val income = total(inRange, TransactionType.INCOME)
         val expenseTotal = total(expenses, TransactionType.EXPENSE)
         return SpendingStatistics(income, expenseTotal,
-            categoryTotals.map { CategorySpending(it.key, it.value) }.sortedByDescending { it.amount }, daily, Math.subtractExact(income, expenseTotal))
+            categoryTotals.map { CategorySpending(it.key, it.value) }.sortedByDescending { it.amount }, daily, Math.subtractExact(income, expenseTotal),
+            expenses.filterNot { it.reducesAllowance }.sumAmounts())
     }
 
     fun totals(
@@ -105,10 +115,11 @@ object FinanceMath {
     ): DashboardTotals {
         val todayRows = transactions.filter { it.transactionDate == today.toEpochDay() }
         val income = todayRows.filter { it.type == TransactionType.INCOME }.sumAmounts()
-        val spent = todayRows.filter { it.type == TransactionType.EXPENSE }.sumAmounts()
+        val spent = todayRows.filter { it.reducesAllowance }.sumAmounts()
+        val exempt = todayRows.filter { it.type == TransactionType.EXPENSE && !it.reducesAllowance }.sumAmounts()
         val target = targetOn(today, settings, targets)
         val balances = accounts.map { AccountBalance(it, accountBalance(it, transactions)) }
-        return DashboardTotals(balances, balances.fold(0L) { sum, row -> Math.addExact(sum, row.balance) }, income, spent, target,
+        return DashboardTotals(balances, balances.fold(0L) { sum, row -> Math.addExact(sum, row.balance) }, income, spent, exempt, target,
             allowanceThrough(settings, targets, transactions, today), Math.subtractExact(target, spent))
     }
 

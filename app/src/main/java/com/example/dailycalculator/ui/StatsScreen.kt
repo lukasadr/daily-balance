@@ -45,6 +45,7 @@ fun StatsScreen(state: FinanceSnapshot) = Page("Stats") {
         (from.toEpochDay()..today.toEpochDay()).map { day -> DaySpending(LocalDate.ofEpochDay(day), stats.dailyExpenses[day] ?: 0L, FinanceMath.targetOn(LocalDate.ofEpochDay(day), state.settings, state.targets)) }
     }
     SpendingChart(days, currency)
+    if (stats.exempt > 0) Hint("Leaves out ${money(stats.exempt, currency)} that doesn’t count towards your allowance.", Modifier.padding(top = 8.dp))
 
     SectionTitle("Where it went")
     if (stats.categories.isEmpty()) Hint("Nothing spent in this period.")
