@@ -40,6 +40,8 @@ Open the root directory in Android Studio or run:
 
 You need JDK 17 or newer and the Android SDK. The first build downloads its dependencies. The app targets Android 15 (API 35), compiles against API 36, and supports API 26+.
 
+GitHub runs the build, unit tests and lint on every push and pull request. The device test only runs locally.
+
 ## Financial rules
 
 - Calculator results are rounded to the nearest whole amount after the full expression is evaluated.
