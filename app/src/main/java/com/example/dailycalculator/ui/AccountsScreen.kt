@@ -14,10 +14,13 @@ import com.example.dailycalculator.FinanceViewModel
 import com.example.dailycalculator.data.local.entity.Account
 import com.example.dailycalculator.data.repository.FinanceSnapshot
 
+private const val KEEP_ACCOUNT = "This account has transactions. Keep it to preserve their history."
+
 @Composable
 fun AccountsScreen(state: FinanceSnapshot, model: FinanceViewModel) = Page("Accounts") {
     var edit by remember { mutableStateOf<Account?>(null) }
     var open by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<Account?>(null) }
     val currency = state.settings.currency
     Hint("Total")
     Figure(money(state.totals.globalBalance, currency), 52.sp)
@@ -33,11 +36,14 @@ fun AccountsScreen(state: FinanceSnapshot, model: FinanceViewModel) = Page("Acco
                 Hint("Started with ${money(row.account.initialBalance, currency)}")
             }
             IconButton({ edit = row.account; open = true }) { Icon(Icons.Default.Edit, "Edit account") }
-            IconButton({ model.run { check(model.repository.deleteAccountSafely(row.account.id)) { "This account has transactions. Keep it to preserve their history." } } }) { Icon(Icons.Default.Delete, "Delete account") }
+            IconButton({ if (state.transactions.any { it.accountId == row.account.id || it.toAccountId == row.account.id }) model.run { error(KEEP_ACCOUNT) } else deleting = row.account }) { Icon(Icons.Default.Delete, "Delete account") }
         }
     }
     if (state.accounts.isNotEmpty()) HorizontalDivider(Modifier.padding(bottom = 20.dp))
     Button({ edit = null; open = true }, Modifier.fillMaxWidth().height(50.dp)) { Text("Add account") }
+    deleting?.let { account -> ConfirmDelete("Delete ${account.name}?", "Its balance will no longer be part of your total. This cannot be undone.", { deleting = null }) {
+        model.run { check(model.repository.deleteAccountSafely(account.id)) { KEEP_ACCOUNT } }
+    } }
     if (open) AccountDialog(edit, currency, { open = false }) { account -> model.run { model.repository.saveAccount(account) }; open = false }
 }
 

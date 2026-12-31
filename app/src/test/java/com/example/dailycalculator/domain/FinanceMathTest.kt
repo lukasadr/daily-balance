@@ -112,4 +112,31 @@ class FinanceMathTest {
         }
         assertFalse(FinanceMath.isAllowedAmount(Long.MIN_VALUE))
     }
+
+    @Test fun transferMovesMoneyWithoutChangingTotalAllowanceOrStatistics() {
+        val accounts = listOf(Account(id = 1, name = "Bank", initialBalance = 1_000), Account(id = 2, name = "Cash", initialBalance = 100), Account(id = 3, name = "Other", initialBalance = 5))
+        val rows = listOf(tx(1, TransactionType.TRANSFER, 400, start).copy(toAccountId = 2))
+        assertEquals(listOf(600L, 500L, 5L), accounts.map { FinanceMath.accountBalance(it, rows) })
+        assertEquals(1_105L, FinanceMath.globalBalance(accounts, rows))
+        assertEquals(20_000L, allowance(rows, start))
+        val stats = FinanceMath.spendingStatistics(rows, emptyList(), start, start)
+        assertEquals(listOf(0L, 0L, 0L), listOf(stats.income, stats.expenses, stats.net))
+        FinanceMath.validateTransaction(rows[0], accounts, emptyList())
+        listOf(rows[0].copy(toAccountId = 1), rows[0].copy(toAccountId = null), rows[0].copy(toAccountId = 9), rows[0].copy(type = TransactionType.EXPENSE)).forEach {
+            assertThrows(IllegalArgumentException::class.java) { FinanceMath.validateTransaction(it, accounts, emptyList()) }
+        }
+    }
+
+    @Test fun exemptExpenseLowersBalanceButNotAllowance() {
+        val account = Account(id = 1, name = "Bank", initialBalance = 500_000)
+        val rows = listOf(tx(1, TransactionType.EXPENSE, 300_000, start).copy(countsTowardAllowance = false), tx(2, TransactionType.EXPENSE, 5_000, start))
+        assertEquals(195_000L, FinanceMath.accountBalance(account, rows))
+        assertEquals(15_000L, allowance(rows, start))
+        val totals = FinanceMath.totals(listOf(account), rows, settings, targets, start)
+        assertEquals(listOf(5_000L, 300_000L, 15_000L), listOf(totals.todayExpenses, totals.todayExempt, totals.todayDifference))
+        val stats = FinanceMath.spendingStatistics(rows, emptyList(), start, start)
+        assertEquals(305_000L, stats.expenses)
+        assertEquals(300_000L, stats.exempt)
+        assertEquals(mapOf(start.toEpochDay() to 5_000L), stats.dailyExpenses)
+    }
 }

@@ -25,7 +25,9 @@ class BackupTest {
         categories = listOf(Category(40, "Food", TransactionType.EXPENSE), Category(41, "Salary", TransactionType.INCOME)),
         transactions = listOf(
             FinancialTransaction(12, 9, null, TransactionType.EXPENSE, 30, "", 20_001, 5, 6),
-            FinancialTransaction(11, 7, 41, TransactionType.INCOME, 5_000_000_000, "pay \"x\"", 20_000, 3, 4)
+            FinancialTransaction(11, 7, 41, TransactionType.INCOME, 5_000_000_000, "pay \"x\"", 20_000, 3, 4),
+            FinancialTransaction(10, 7, null, TransactionType.TRANSFER, 40, "", 19_999, 1, 2, toAccountId = 9),
+            FinancialTransaction(8, 7, 40, TransactionType.EXPENSE, 900, "Rent", 19_998, 1, 2, countsTowardAllowance = false)
         ),
         settings = SpendingSettings(initialAllowance = -50, allowanceStartDate = 20_000, currency = "EUR"),
         targets = listOf(DailyTarget(3, 20_000, 1_000)), theme = "dark"
@@ -42,7 +44,7 @@ class BackupTest {
     @Test fun rejectsFilesThatAreNotUsableBackups() {
         val json = BackupCodec.encode(backup)
         listOf("", "hello", "[]", "{}", """{"formatVersion":1}""", json.dropLast(20),
-            json.replace("\"formatVersion\": 1", "\"formatVersion\": 2"),
+            json.replace("\"formatVersion\": 2", "\"formatVersion\": 3"),
             json.replace("\"amount\": 30", "\"amount\": 30.5")
         ).forEach { text ->
             assertNotEquals(json, text)
@@ -60,6 +62,20 @@ class BackupTest {
         rejects(backup.copy(targets = backup.targets + backup.targets[0].copy(id = 4)))
         rejects(backup.copy(settings = backup.settings.copy(currency = "???")))
         rejects(backup.copy(theme = "???"))
+    }
+
+    @Test fun restoresBackupsMadeBeforeTransfersExisted() {
+        val old = backup.copy(transactions = backup.transactions.take(2))
+        val json = org.json.JSONObject(BackupCodec.encode(old)).put("formatVersion", 1)
+        val rows = json.getJSONArray("transactions")
+        repeat(rows.length()) { rows.getJSONObject(it).remove("toAccountId"); rows.getJSONObject(it).remove("countsTowardAllowance") }
+        assertEquals(old, BackupCodec.decode(json.toString()))
+    }
+
+    @Test fun accountsOnEitherSideOfATransferCannotBeDeleted() = withRepository { _, repository ->
+        repository.restore(backup.copy(transactions = backup.transactions.filter { it.type == TransactionType.TRANSFER }))
+        assertFalse(repository.deleteAccountSafely(7))
+        assertFalse(repository.deleteAccountSafely(9))
     }
 
     private fun withRepository(test: suspend (AppDatabase, FinanceRepository) -> Unit) {

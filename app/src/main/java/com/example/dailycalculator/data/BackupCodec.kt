@@ -16,7 +16,8 @@ data class BackupData(
 
 /** Reads and writes the JSON backup. [decode] rejects the whole file if any part of it is invalid. */
 object BackupCodec {
-    private const val FORMAT_VERSION = 1
+    /** 2 added transfers and expenses outside the allowance. Version 1 files can still be restored. */
+    private const val FORMAT_VERSION = 2
     private const val MAX_BYTES = 20 * 1024 * 1024
     private val currencies = setOf("MGA", "USD", "EUR")
     private val themes = setOf("system", "light", "dark")
@@ -36,6 +37,7 @@ object BackupCodec {
             put("id", tx.id); put("accountId", tx.accountId); put("categoryId", tx.categoryId ?: JSONObject.NULL)
             put("type", tx.type.name); put("amount", tx.amount); put("description", tx.description)
             put("transactionDate", tx.transactionDate); put("createdAt", tx.createdAt); put("updatedAt", tx.updatedAt)
+            put("toAccountId", tx.toAccountId ?: JSONObject.NULL); put("countsTowardAllowance", tx.countsTowardAllowance)
         })
         put("spendingSettings", JSONObject().apply {
             put("initialAllowance", data.settings.initialAllowance)
@@ -53,8 +55,9 @@ object BackupCodec {
         }
         require(root.has("formatVersion")) { "This file is not a Daily Balance backup" }
         return try {
-            require(root.whole("formatVersion") == FORMAT_VERSION.toLong()) { "This backup version is not supported" }
-            parse(root).also(::validate)
+            val version = root.whole("formatVersion")
+            require(version in 1..FORMAT_VERSION) { "This backup version is not supported" }
+            parse(root, version).also(::validate)
         } catch (e: JSONException) {
             throw IllegalArgumentException("This backup is damaged or incomplete", e)
         }
@@ -72,7 +75,7 @@ object BackupCodec {
         return decode(output.toString("UTF-8"))
     }
 
-    private fun parse(root: JSONObject): BackupData {
+    private fun parse(root: JSONObject, version: Long): BackupData {
         val settings = root.getJSONObject("spendingSettings")
         return BackupData(
             accounts = root.rows("accounts") {
@@ -86,7 +89,9 @@ object BackupCodec {
                     id = whole("id"), accountId = whole("accountId"),
                     categoryId = if (get("categoryId") == JSONObject.NULL) null else whole("categoryId"),
                     type = type(), amount = whole("amount"), description = text("description"),
-                    transactionDate = whole("transactionDate"), createdAt = whole("createdAt"), updatedAt = whole("updatedAt")
+                    transactionDate = whole("transactionDate"), createdAt = whole("createdAt"), updatedAt = whole("updatedAt"),
+                    toAccountId = if (version < 2 || get("toAccountId") == JSONObject.NULL) null else whole("toAccountId"),
+                    countsTowardAllowance = version < 2 || flag("countsTowardAllowance")
                 )
             },
             settings = SpendingSettings(
@@ -145,6 +150,7 @@ object BackupCodec {
         else -> throw JSONException("$key is not a whole number")
     }
     private fun JSONObject.text(key: String): String = get(key) as? String ?: throw JSONException("$key is not text")
+    private fun JSONObject.flag(key: String): Boolean = get(key) as? Boolean ?: throw JSONException("$key is not true or false")
     private fun JSONObject.type(): TransactionType = text("type").let { name ->
         TransactionType.entries.firstOrNull { it.name == name } ?: throw JSONException("Unknown type")
     }

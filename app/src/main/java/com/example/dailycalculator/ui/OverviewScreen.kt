@@ -64,6 +64,7 @@ private fun AllowanceField(state: FinanceSnapshot, openSettings: () -> Unit) {
                         if (totals.todayTarget > 0) "Spent ${money(totals.todayExpenses, currency)} of today’s ${money(totals.todayTarget, currency)}"
                         else "Spent ${money(totals.todayExpenses, currency)} today", style = MaterialTheme.typography.bodyLarge
                     )
+                    if (totals.todayExempt > 0) Text("Plus ${money(totals.todayExempt, currency)} outside your allowance", style = MaterialTheme.typography.bodyLarge)
                     if (totals.todayIncome > 0) Text("Received ${money(totals.todayIncome, currency)} today", style = MaterialTheme.typography.bodyLarge)
                 } else {
                     Text("Set a daily amount. What you don’t spend carries over to the next day.", Modifier.padding(top = 8.dp, bottom = 16.dp), style = MaterialTheme.typography.bodyLarge)

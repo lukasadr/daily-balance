@@ -17,7 +17,8 @@ From left to right: Today, a new transaction, Stats, and Today in the dark theme
 
 - **Daily allowance** that carries over, with a 14-day view of how far above or below the line you were
 - **Calculator entry**, so you can type `12500×3` instead of working it out first
-- **Several accounts**, such as cash, mobile money and bank
+- **Several accounts**, such as cash, mobile money and bank, with transfers between them
+- **Expenses outside the allowance**, so rent or a big bill doesn't use up your daily money
 - **History** filtered by type, account, category and date
 - **Stats** by week, month or all time, by day and by category
 - **Backup and restore** to a JSON file
@@ -46,11 +47,12 @@ You need JDK 17 or newer and the Android SDK. The first build downloads its depe
 - Account balance is initial balance plus income less expenses for that account.
 - Allowance starts on its configured date. The initial allowance is the amount before that first day is credited.
 - Daily target rows take effect on their selected calendar date. A later-dated change does not change earlier days; editing a historical target recalculates from that date.
-- Expenses reduce allowance regardless of account. Income does not affect allowance.
+- Expenses reduce allowance regardless of account, unless they are marked as not counting towards it. Income and transfers do not affect allowance.
+- A transfer lowers one account and raises another by the same amount. It is neither income nor spending.
 - Dates are stored as calendar-day numbers, so device time-zone changes do not move transaction dates.
 - Monetary values are integer `Long` amounts in the configured currency; MGA is the default and uses whole Ariary amounts.
 
-Accounts with transaction history cannot be deleted, preserving their financial records. JSON export includes accounts, categories, allowance configuration and target dates, theme, and transactions. Restoring a backup from Settings replaces all current data after confirmation; an invalid file is rejected without changing anything.
+Accounts with transaction history cannot be deleted, preserving their financial records. JSON export includes accounts, categories, allowance configuration and target dates, theme, and transactions. Backups made by earlier versions can still be restored. Restoring a backup from Settings replaces all current data after confirmation; an invalid file is rejected without changing anything.
 
 ## Font
 

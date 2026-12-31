@@ -2,6 +2,7 @@ package com.example.dailycalculator.ui
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.automirrored.filled.Backspace
@@ -9,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -37,11 +39,15 @@ fun EntryScreen(state: FinanceSnapshot, original: FinancialTransaction?, onClose
     var description by rememberSaveable { mutableStateOf(original?.description.orEmpty()) }
     var accountId by rememberSaveable { mutableStateOf(original?.accountId ?: state.accounts.firstOrNull()?.id) }
     var categoryId by rememberSaveable { mutableStateOf(original?.categoryId) }
+    var toAccountId by rememberSaveable { mutableStateOf(original?.toAccountId) }
+    var counts by rememberSaveable { mutableStateOf(original?.countsTowardAllowance ?: true) }
     var day by rememberSaveable { mutableStateOf(original?.transactionDate ?: LocalDate.now().toEpochDay()) }
-    var showDate by remember { mutableStateOf(false) }; var accountMenu by remember { mutableStateOf(false) }
+    var showDate by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }; var finished by remember { mutableStateOf(false) }
     val amount = remember(expression) { evaluate(expression) }
-    val income = type == TransactionType.INCOME
+    val transfer = type == TransactionType.TRANSFER
+    // Until one is chosen, suggest the first other account.
+    val receiver = if (transfer) (toAccountId ?: state.accounts.firstOrNull { it.id != accountId }?.id) else null
     val typing = WindowInsets.isImeVisible
     // Most used first, so the usual choice is on screen without scrolling.
     val categories = remember(type, state.categories, state.transactions) {
@@ -52,27 +58,27 @@ fun EntryScreen(state: FinanceSnapshot, original: FinancialTransaction?, onClose
     val form: @Composable ColumnScope.() -> Unit = {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClose) { Icon(Icons.Default.Close, "Close") }
-            ChoiceRow(listOf(TransactionType.EXPENSE to "Expense", TransactionType.INCOME to "Income"), type, { if (it != type) { type = it; categoryId = null } }, Modifier.weight(1f).padding(horizontal = 8.dp))
-            if (original != null) IconButton({ confirmDelete = true }) { Icon(Icons.Default.Delete, "Delete transaction") } else Spacer(Modifier.width(48.dp))
+            ChoiceRow(listOf(TransactionType.EXPENSE to "Expense", TransactionType.INCOME to "Income", TransactionType.TRANSFER to "Transfer"), type, { if (it != type) { type = it; categoryId = null } }, Modifier.weight(1f), MaterialTheme.typography.labelMedium)
+            if (original != null) IconButton({ confirmDelete = true }) { Icon(Icons.Default.Delete, "Delete transaction") } else Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             AmountDisplay(expression, amount, state.settings.currency)
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (transfer) {
+                if (state.accounts.size < 2) Hint("Add a second account to move money between them.", Modifier.padding(horizontal = Gutter, vertical = 8.dp))
+            } else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 categories.forEach { category ->
                     FilterChip(categoryId == category.id, { categoryId = if (categoryId == category.id) null else category.id }, { Text(category.name) },
                         leadingIcon = { Icon(categoryIcon(category, type), null, Modifier.size(18.dp)) })
                 }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.weight(1f)) {
-                    OutlinedButton({ accountMenu = true }, Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 12.dp)) {
-                        Text(state.accounts.firstOrNull { it.id == accountId }?.name ?: "Choose account", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis); Icon(Icons.Default.ArrowDropDown, null)
-                    }
-                    DropdownMenu(accountMenu, { accountMenu = false }) { state.accounts.forEach { account -> DropdownMenuItem({ Text(account.name) }, { accountId = account.id; accountMenu = false }) } }
-                }
-                OutlinedButton({ showDate = true }, Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp)) {
-                    Text(dayName(LocalDate.ofEpochDay(day)), Modifier.weight(1f), maxLines = 1); Icon(Icons.Default.CalendarToday, null, Modifier.size(18.dp))
-                }
+                AccountPicker(if (transfer) "From " else "", state.accounts, accountId, Modifier.weight(1f)) { chosen -> if (chosen == receiver) toAccountId = accountId; accountId = chosen }
+                if (transfer) AccountPicker("To ", state.accounts, receiver, Modifier.weight(1f)) { chosen -> if (chosen == accountId) accountId = receiver; toAccountId = chosen }
+                else DateButton(day, Modifier.weight(1f)) { showDate = true }
+            }
+            if (transfer) DateButton(day, Modifier.fillMaxWidth().padding(horizontal = Gutter)) { showDate = true }
+            if (type == TransactionType.EXPENSE) Row(Modifier.fillMaxWidth().toggleable(counts, role = Role.Switch) { counts = it }.padding(horizontal = Gutter).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Count towards daily allowance", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium); Switch(counts, null)
             }
             OutlinedTextField(description, { description = it }, Modifier.fillMaxWidth().padding(horizontal = Gutter), placeholder = { Text("Add a note") }, singleLine = true)
             Spacer(Modifier.height(8.dp))
@@ -93,12 +99,12 @@ fun EntryScreen(state: FinanceSnapshot, original: FinancialTransaction?, onClose
                 if (!finished && amount != null && account != null) {
                     finished = true
                     onSave(FinancialTransaction(id = original?.id ?: 0, accountId = account, categoryId = categoryId, type = type, amount = amount, description = description.trim(),
-                        transactionDate = day, createdAt = original?.createdAt ?: System.currentTimeMillis()))
+                        transactionDate = day, createdAt = original?.createdAt ?: System.currentTimeMillis(), toAccountId = receiver, countsTowardAllowance = type != TransactionType.EXPENSE || counts))
                 }
             },
-            enabled = state.accounts.any { it.id == accountId } && (amount ?: 0L) in 1..FinanceMath.MAX_AMOUNT,
+            enabled = state.accounts.any { it.id == accountId } && (!transfer || (receiver != null && receiver != accountId)) && (amount ?: 0L) in 1..FinanceMath.MAX_AMOUNT,
             modifier = Modifier.fillMaxWidth().padding(start = Gutter, end = Gutter, top = 8.dp, bottom = 12.dp).height(54.dp)
-        ) { Text(if (original != null) "Save changes" else if (income) "Save income" else "Save expense", style = MaterialTheme.typography.titleMedium) }
+        ) { Text(if (original != null) "Save changes" else when (type) { TransactionType.EXPENSE -> "Save expense"; TransactionType.INCOME -> "Save income"; TransactionType.TRANSFER -> "Save transfer" }, style = MaterialTheme.typography.titleMedium) }
     }
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
         if (maxWidth > maxHeight && maxHeight < 480.dp) Row {
@@ -106,13 +112,27 @@ fun EntryScreen(state: FinanceSnapshot, original: FinancialTransaction?, onClose
             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Bottom) { controls(38.dp) }
         } else Column {
             form()
-            controls(50.dp)
+            controls(47.dp)
         }
     }
     if (showDate) DateChooser(LocalDate.ofEpochDay(day), { showDate = false }) { day = it.toEpochDay(); showDate = false }
-    if (confirmDelete && original != null) AlertDialog({ confirmDelete = false }, title = { Text("Delete this transaction?") }, text = { Text("Your balance and allowance will be recalculated without it.") },
-        confirmButton = { TextButton({ confirmDelete = false; if (!finished) { finished = true; onDelete(original.id) } }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton({ confirmDelete = false }) { Text("Cancel") } })
+    if (confirmDelete && original != null) ConfirmDelete("Delete this transaction?", "Your balances and allowance will be recalculated without it.", { confirmDelete = false }) {
+        if (!finished) { finished = true; onDelete(original.id) }
+    }
+}
+
+@Composable
+private fun AccountPicker(prefix: String, accounts: List<Account>, selected: Long?, modifier: Modifier, choose: (Long) -> Unit) = Box(modifier) {
+    var open by remember { mutableStateOf(false) }
+    OutlinedButton({ open = true }, Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 12.dp)) {
+        Text(accounts.firstOrNull { it.id == selected }?.let { prefix + it.name } ?: "Choose account", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis); Icon(Icons.Default.ArrowDropDown, null)
+    }
+    DropdownMenu(open, { open = false }) { accounts.forEach { account -> DropdownMenuItem({ Text(account.name) }, { choose(account.id); open = false }) } }
+}
+
+@Composable
+private fun DateButton(day: Long, modifier: Modifier, onClick: () -> Unit) = OutlinedButton(onClick, modifier, contentPadding = PaddingValues(horizontal = 12.dp)) {
+    Text(dayName(LocalDate.ofEpochDay(day)), Modifier.weight(1f), maxLines = 1); Icon(Icons.Default.CalendarToday, null, Modifier.size(18.dp))
 }
 
 @Composable
@@ -126,7 +146,7 @@ private fun AmountDisplay(expression: String, amount: Long?, currency: String) {
         amount <= 0 -> "Amount must be more than zero"
         else -> null
     }
-    Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 12.dp), horizontalAlignment = Alignment.End) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 4.dp), horizontalAlignment = Alignment.End) {
         Figure(if (calculating) shown else "$shown\u00A0${if (currency == "MGA") "Ar" else currency}", if (shown.length > 20) 32.sp else if (shown.length > 11) 46.sp else 68.sp,
             color = if (expression.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
         Text(problem ?: if (calculating && amount != null) "= ${money(amount, currency)}" else "", style = MaterialTheme.typography.titleMedium,

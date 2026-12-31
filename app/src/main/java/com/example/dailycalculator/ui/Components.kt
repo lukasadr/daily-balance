@@ -80,29 +80,41 @@ fun categoryIcon(category: Category?, type: TransactionType): ImageVector = when
     "work" -> Icons.Default.Work
     "store" -> Icons.Default.Store
     "card_giftcard" -> Icons.Default.CardGiftcard
-    else -> if (type == TransactionType.INCOME) Icons.Default.SouthWest else Icons.Default.NorthEast
+    else -> when (type) { TransactionType.INCOME -> Icons.Default.SouthWest; TransactionType.EXPENSE -> Icons.Default.NorthEast; TransactionType.TRANSFER -> Icons.Default.SwapHoriz }
 }
 
 @Composable
 fun TransactionRow(tx: FinancialTransaction, state: FinanceSnapshot, showDate: Boolean, onClick: () -> Unit) {
     val category = state.categories.firstOrNull { it.id == tx.categoryId }
-    val account = state.accounts.firstOrNull { it.id == tx.accountId }?.name ?: "Deleted account"
-    val income = tx.type == TransactionType.INCOME
+    fun account(id: Long?) = state.accounts.firstOrNull { it.id == id }?.name ?: "Deleted account"
+    val title = tx.description.ifBlank { category?.name ?: when (tx.type) { TransactionType.INCOME -> "Income"; TransactionType.EXPENSE -> "Expense"; TransactionType.TRANSFER -> "Transfer" } }
+    val detail = buildList {
+        add(if (tx.type == TransactionType.TRANSFER) "${account(tx.accountId)} to ${account(tx.toAccountId)}" else account(tx.accountId))
+        if (showDate) add(dayName(LocalDate.ofEpochDay(tx.transactionDate)).let { if (it == "Today" || it == "Yesterday") it.lowercase() else it })
+        if (tx.type == TransactionType.EXPENSE && !tx.countsTowardAllowance) add("not in allowance")
+    }.joinToString(", ")
+    val sign = when (tx.type) { TransactionType.INCOME -> "+"; TransactionType.EXPENSE -> "−"; TransactionType.TRANSFER -> "" }
     Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Edit", onClick = onClick).padding(horizontal = Gutter, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         GlyphBadge(categoryIcon(category, tx.type))
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-            Text(tx.description.ifBlank { category?.name ?: if (income) "Income" else "Expense" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Hint(if (showDate) "$account, ${dayName(LocalDate.ofEpochDay(tx.transactionDate)).replaceFirstChar { it.lowercase() }.takeIf { it == "today" || it == "yesterday" } ?: dayName(LocalDate.ofEpochDay(tx.transactionDate))}" else account)
+            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Hint(detail)
         }
-        Figure((if (income) "+" else "−") + money(tx.amount, state.settings.currency), 22.sp, color = if (income) balanceColors.income else MaterialTheme.colorScheme.onSurface)
+        Figure(sign + money(tx.amount, state.settings.currency), 22.sp, color = when (tx.type) {
+            TransactionType.INCOME -> balanceColors.income; TransactionType.EXPENSE -> MaterialTheme.colorScheme.onSurface; TransactionType.TRANSFER -> MaterialTheme.colorScheme.onSurfaceVariant })
     }
 }
 
 @Composable
-fun <T> ChoiceRow(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
+fun ConfirmDelete(title: String, text: String, dismiss: () -> Unit, delete: () -> Unit) = AlertDialog(dismiss, title = { Text(title) }, text = { Text(text) },
+    confirmButton = { TextButton({ dismiss(); delete() }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+    dismissButton = { TextButton(dismiss) { Text("Cancel") } })
+
+@Composable
+fun <T> ChoiceRow(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.labelLarge) {
     SingleChoiceSegmentedButtonRow(modifier) {
         options.forEachIndexed { index, (value, label) ->
-            SegmentedButton(selected == value, { onSelect(value) }, SegmentedButtonDefaults.itemShape(index, options.size), icon = {}) { Text(label, maxLines = 1) }
+            SegmentedButton(selected == value, { onSelect(value) }, SegmentedButtonDefaults.itemShape(index, options.size), icon = {}) { Text(label, maxLines = 1, style = style) }
         }
     }
 }

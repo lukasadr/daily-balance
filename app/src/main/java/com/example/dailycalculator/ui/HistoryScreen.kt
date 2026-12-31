@@ -22,7 +22,7 @@ fun HistoryScreen(state: FinanceSnapshot, onTransaction: (FinancialTransaction) 
     var from by rememberSaveable { mutableStateOf<Long?>(null) }; var through by rememberSaveable { mutableStateOf<Long?>(null) }
     var choosing by remember { mutableStateOf<String?>(null) }
     val days = remember(state.transactions, account, category, type, from, through) {
-        state.transactions.filter { (account == null || it.accountId == account) && (type == null || it.type == type) && (category == null || it.categoryId == category) &&
+        state.transactions.filter { (account == null || it.accountId == account || it.toAccountId == account) && (type == null || it.type == type) && (category == null || it.categoryId == category) &&
             (from == null || it.transactionDate >= from!!) && (through == null || it.transactionDate <= through!!) }.groupBy { it.transactionDate }.toList()
     }
     val filtering = account != null || category != null || type != null || from != null || through != null
@@ -31,7 +31,7 @@ fun HistoryScreen(state: FinanceSnapshot, onTransaction: (FinancialTransaction) 
         item {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (filtering) IconButton({ account = null; category = null; type = null; from = null; through = null }) { Icon(Icons.Default.FilterAltOff, "Clear filters") }
-                MenuChip("Type", listOf(TransactionType.EXPENSE to "Expenses", TransactionType.INCOME to "Income"), type) { type = it }
+                MenuChip("Type", listOf(TransactionType.EXPENSE to "Expenses", TransactionType.INCOME to "Income", TransactionType.TRANSFER to "Transfers"), type) { type = it }
                 MenuChip("Account", state.accounts.map { it.id to it.name }, account) { account = it }
                 MenuChip("Category", state.categories.map { it.id to it.name }, category) { category = it }
                 FilterChip(from != null, { choosing = "from" }, { Text(from?.let { "From ${dayName(LocalDate.ofEpochDay(it))}" } ?: "From") })
@@ -44,7 +44,7 @@ fun HistoryScreen(state: FinanceSnapshot, onTransaction: (FinancialTransaction) 
                 val spent = FinanceMath.total(rows, TransactionType.EXPENSE); val received = FinanceMath.total(rows, TransactionType.INCOME)
                 Row(Modifier.fillMaxWidth().padding(horizontal = Gutter), verticalAlignment = Alignment.Bottom) {
                     SectionTitle(dayName(LocalDate.ofEpochDay(day)), Modifier.weight(1f))
-                    Hint(if (spent > 0) "Spent ${money(spent, state.settings.currency)}" else "Received ${money(received, state.settings.currency)}", Modifier.padding(bottom = 9.dp))
+                    Hint(if (spent > 0) "Spent ${money(spent, state.settings.currency)}" else if (received > 0) "Received ${money(received, state.settings.currency)}" else "", Modifier.padding(bottom = 9.dp))
                 }
             }
             items(rows, key = { it.id }) { tx -> TransactionRow(tx, state, showDate = false) { onTransaction(tx) } }
